@@ -242,7 +242,9 @@ class SkyPilotBackend:
             offers = list(self.offers().values())
         except Exception as error:  # noqa: BLE001 - any catalog failure makes the backend unavailable
             return Hardware(backend=self.name, status=f"unavailable: {error}")
-        return Hardware(backend=self.name, offers=offers)
+        # A script that fails is relaunched up to max_restarts_on_errors times, each with a full timeout.
+        max_runs = 1 + self.config.max_restarts_on_errors
+        return Hardware(backend=self.name, offers=offers, max_runs=max_runs)
 
     def validate(self, spec: JobSpec) -> None:
         if spec.gpu is not None or spec.gpus != 1:

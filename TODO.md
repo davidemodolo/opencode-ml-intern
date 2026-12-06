@@ -42,7 +42,7 @@ Phase 2 of [`docs/plan-phase-2.md`](docs/plan-phase-2.md): a single `ml-intern-m
 
 ## M8. Dollar gate
 
-- [x] Estimated cost: hourly price times job timeout, checked in `execute.before` on `submit_job`
+- [x] Estimated cost: hourly price times job timeout times the backend's `max_runs`, checked in `execute.before` on `submit_job`
 - [x] Per-session and global budget in `ctx.storage`: allow below the threshold, ask near the limit, deny above it
 - [x] Reconciliation with the actual spend when a job ends; remaining budget in the session context
 - [x] Autonomous mode: allow up to the budget, then deny

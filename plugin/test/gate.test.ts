@@ -134,4 +134,12 @@ describe("Catalog", () => {
     expect(read.usdPerHour("hf_jobs", undefined)).toBeUndefined()
     expect(read.usdPerHour("skypilot", "A100:1")).toBeUndefined()
   })
+
+  it("multiplies the estimate by the runs a backend allows a job", () => {
+    const sky = new Catalog({ skypilot: { usd_per_hour: { "A100:1": 2 }, max_runs: 3 }, hf_jobs: { usd_per_hour: { t4: 1 }, max_runs: 0 } })
+    expect(sky.maxRuns("skypilot")).toBe(3)
+    expect(sky.maxRuns("local")).toBe(1)
+    expect(estimateUsd({ backend: "skypilot", hardware: "A100:1", gpus: 1, timeoutMinutes: 30 }, sky)).toBe(3)
+    expect(estimateUsd({ backend: "hf_jobs", hardware: "t4", gpus: 1, timeoutMinutes: 60 }, sky)).toBe(1)
+  })
 })

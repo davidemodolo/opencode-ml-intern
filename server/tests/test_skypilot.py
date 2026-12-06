@@ -102,6 +102,14 @@ def test_offers_keep_the_cheapest_priced_instance():
     assert spot == {"A100:1": 0.9, "A100:2": 1.8}
 
 
+def test_hardware_counts_the_relaunches_on_errors(tmp_path):
+    store = JobStore(tmp_path)
+    config = SkyPilotConfig(infra=["runpod"], max_restarts_on_errors=2)
+    backend = SkyPilotBackend(store, config, client_factory=FakeSky)
+    assert backend.hardware().max_runs == 3
+    assert SkyPilotBackend(store, SkyPilotConfig(), client_factory=FakeSky).hardware().max_runs == 1
+
+
 def test_task_runs_the_script_with_uv_under_the_timeout(setup):
     service, _, _ = setup
     job = service.store.create(spec(timeout_minutes=90, env={"MAX_STEPS": "5"}))

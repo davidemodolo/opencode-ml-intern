@@ -46,7 +46,7 @@ Every backend takes the same `submit_job` call: a PEP 723 script run with `uv ru
 
 Remote jobs are handed to their provider at submit time and polled every `poll_seconds`; `job_status` and `job_logs` poll at once. When a remote job ends the server saves its log and its cost, the hourly price times the running time. The working directory of a remote job is on the provider's machine and is deleted at the end, so scripts push their outputs to the Hub. `hf_jobs` and `skypilot` pass the local HF token to the job as the `HF_TOKEN` secret.
 
-SkyPilot runs in its own environment, since its dependencies conflict with this server's: the server calls it through `uv run --with skypilot[<providers>]==0.14.3`, which installs it on first use, and SkyPilot starts its local API server. Managed jobs also start SkyPilot's jobs controller on one of the configured providers. The SkyPilot catalog reports device memory per GPU for some providers and per machine for others, so `vram_gb` is shown but not checked on `skypilot`.
+SkyPilot runs in its own environment, since its dependencies conflict with this server's: the server calls it through `uv run --with skypilot[<providers>]==0.14.3`, which installs it on first use, and SkyPilot starts its local API server. Managed jobs also start SkyPilot's jobs controller on one of the configured providers; that machine is billed by its provider and is not counted in the cost of any job. A script that fails is relaunched up to `max_restarts_on_errors` times, each run with a full timeout, so `list_hardware` reports `max_runs` (`1 + max_restarts_on_errors`) for the plugin's budget reservation. Relaunches after a preemption have no limit and are counted only in the cost reported when the job ends. The SkyPilot catalog reports device memory per GPU for some providers and per machine for others, so `vram_gb` is shown but not checked on `skypilot`.
 
 ### Config file
 
@@ -68,7 +68,7 @@ Credentials stay with each tool: `hf auth login` or `HF_TOKEN` for `hf_jobs`, th
 
 ### Job files
 
-Each job lives in `$XDG_DATA_HOME/ml-intern-mcp/jobs/<id>/` (`job.json`, `script.py`, `stdout.log`, `exit_code`), so local jobs keep running and remote jobs keep being polled when the server restarts. When a job ends the server writes `events/<id>.json` with its state, exit code, duration, cost and last log lines; the opencode plugin reads these events to notify the session and removes each one once delivered. `list_hardware` also writes `catalog.json` with the local GPU count and the hourly price of every remote option, which the plugin reads to check budgets.
+Each job lives in `$XDG_DATA_HOME/ml-intern-mcp/jobs/<id>/` (`job.json`, `script.py`, `stdout.log`, `exit_code`), so local jobs keep running and remote jobs keep being polled when the server restarts. When a job ends the server writes `events/<id>.json` with its state, exit code, duration, cost and last log lines; the opencode plugin reads these events to notify the session and removes each one, with its claim file, once delivered. `list_hardware` also writes `catalog.json` with the local GPU count, the hourly price of every remote option and the `max_runs` of each backend, which the plugin reads to check budgets.
 
 Environment variables: `ML_INTERN_DATA_DIR` overrides the data folder, `ML_INTERN_CONFIG` the config file, `ML_INTERN_JOB_RUNNER` the local job command (default `uv run --script`).
 
