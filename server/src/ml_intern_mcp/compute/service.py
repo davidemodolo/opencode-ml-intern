@@ -76,11 +76,15 @@ class ComputeService:
             raise ComputeError(job.error) from error
         with self._locked():
             current = self.store.get(job.id)
-            if current is not None and current.state == JobState.CANCELLED:
-                backend.cancel(job)
-                return current
-            self.store.save(job)
-            return job
+            cancelled = current is not None and current.state == JobState.CANCELLED
+            if not cancelled:
+                self.store.save(job)
+                return job
+        try:
+            backend.cancel(job)
+        except Exception:
+            logger.warning("could not cancel job %s on %s", job.id, backend.name, exc_info=True)
+        return current
 
     def get(self, job_id: str) -> Job:
         job = self.store.get(job_id)
@@ -100,14 +104,36 @@ class ComputeService:
         return self.store.log_lines(job_id)
 
     def cancel(self, job_id: str) -> Job:
-        with self._locked():
-            job = self.get(job_id)
-            if job.state.finished:
+        job = self.get(job_id)
+        backend = self._backend(job.spec.backend)
+        if backend.queues_locally:
+            with self._locked():
+                job = self.get(job_id)
+                if not job.state.finished:
+                    backend.cancel(job)
+                    self._finish(job)
+                    self._schedule()
                 return job
-            self._backend(job.spec.backend).cancel(job)
-            self._finish(job)
-            self._schedule()
-            return job
+        # The provider call can take minutes, so it runs without holding the scheduler lock.
+        while not job.state.finished:
+            try:
+                backend.cancel(job)
+            except ComputeError:
+                raise
+            except Exception as error:
+                raise ComputeError(
+                    f"could not cancel job {job_id} on {backend.name}: {error}"
+                ) from error
+            with self._locked():
+                current = self.get(job_id)
+                if current.state.finished:
+                    return current
+                if current.remote_id == job.remote_id:
+                    self._finish(job)
+                    return job
+            # The submission saved a remote ID meanwhile: cancel that one too.
+            job = current
+        return job
 
     def reconcile(self, force: Collection[str] = ()) -> None:
         """Updates running jobs, starts queued local jobs and polls remote jobs that are due.

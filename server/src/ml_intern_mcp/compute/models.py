@@ -38,10 +38,13 @@ class Offer:
 
 @dataclass
 class Hardware:
+    """What a backend offers; max_runs is how many times a job may run, counting relaunches."""
+
     backend: str
     gpus: list[Gpu] = field(default_factory=list)
     offers: list[Offer] = field(default_factory=list)
     status: str = "ready"
+    max_runs: int = 1
 
 
 @dataclass

@@ -217,6 +217,56 @@ def test_cancel_during_submission_cancels_on_the_provider(tmp_path):
     assert remote.cancelled[-1] == f"r-{job.id}"
 
 
+def test_remote_cancel_runs_without_the_scheduler_lock(tmp_path):
+    service, remote, _ = make(tmp_path)
+    job = service.submit(remote_spec())
+    original = remote.cancel
+    lock_free = []
+
+    def cancel(job):
+        acquired = service._thread_lock.acquire(blocking=False)
+        lock_free.append(acquired)
+        if acquired:
+            service._thread_lock.release()
+        original(job)
+
+    remote.cancel = cancel
+    assert service.cancel(job.id).state == JobState.CANCELLED
+    assert lock_free == [True]
+
+
+def test_a_failed_remote_cancel_is_a_compute_error_and_keeps_the_job(tmp_path):
+    service, remote, _ = make(tmp_path)
+    job = service.submit(remote_spec())
+
+    def cancel(job):
+        raise RuntimeError("provider down")
+
+    remote.cancel = cancel
+    with pytest.raises(ComputeError, match="provider down"):
+        service.cancel(job.id)
+    assert service.get(job.id).state == JobState.QUEUED
+    assert event(tmp_path, job.id) is None
+
+
+def test_cancel_also_stops_a_remote_id_saved_while_cancelling(tmp_path):
+    service, remote, _ = make(tmp_path)
+    job = service.store.create(remote_spec())
+    original = remote.cancel
+
+    def cancel(cancelled):
+        original(cancelled)
+        if cancelled.remote_id is None:
+            stored = service.store.get(job.id)
+            stored.remote_id = "r-late"
+            service.store.save(stored)
+
+    remote.cancel = cancel
+    assert service.cancel(job.id).state == JobState.CANCELLED
+    assert remote.cancelled == [None, "r-late"]
+    assert event(tmp_path, job.id)["state"] == "cancelled"
+
+
 def test_jobs_of_a_backend_no_longer_configured_are_skipped(tmp_path):
     service, _, _ = make(tmp_path)
     job = service.submit(remote_spec())
@@ -233,6 +283,7 @@ def test_hardware_writes_the_price_catalog(tmp_path):
     assert catalog["backends"]["remote"] == {
         "gpus": 0,
         "status": "ready",
+        "max_runs": 1,
         "usd_per_hour": {"a10g": 1.8},
     }
     assert catalog["backends"]["local"]["usd_per_hour"] == {}

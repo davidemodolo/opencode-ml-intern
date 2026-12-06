@@ -34,7 +34,7 @@ export type Deliver = (record: JobRecord, event: JobEvent) => Promise<void>
 
 /**
  * Watches the MCP server's events folder and delivers each completion once to the session that submitted the job,
- * then removes the delivered event.
+ * then removes the delivered event and its claim.
  */
 export class EventWatcher {
   private readonly eventsDir: string
@@ -94,21 +94,38 @@ export class EventWatcher {
   private async process(jobId: string): Promise<void> {
     if (this.inFlight.has(jobId)) return
     this.inFlight.add(jobId)
+    const marker = join(this.eventsDir, jobId + ".delivered")
+    let claimed = false
     try {
       const record = await this.ledger.get(jobId)
       if (!record || record.delivered || !(await this.claim(jobId))) return
-      const event = JSON.parse(await readFile(join(this.eventsDir, jobId + ".json"), "utf8")) as JobEvent
+      claimed = true
+      const text = await readFile(join(this.eventsDir, jobId + ".json"), "utf8").catch((error: NodeJS.ErrnoException) => {
+        // Another watcher delivered the event and removed it after this one listed the folder.
+        if (error.code === "ENOENT") return undefined
+        throw error
+      })
+      if (text === undefined) return
+      const event = JSON.parse(text) as JobEvent
       const updated = await this.ledger.update(jobId, {
         state: event.state,
         durationSeconds: event.duration_seconds,
         costUsd: event.cost_usd ?? null,
         delivered: true,
       })
-      await this.deliver(updated ?? record, event)
+      try {
+        await this.deliver(updated ?? record, event)
+      } catch (error) {
+        // Leave the event to the next scan.
+        await this.ledger.update(jobId, { delivered: false })
+        throw error
+      }
       await rm(join(this.eventsDir, jobId + ".json"), { force: true })
     } catch (error) {
       this.onError(error)
     } finally {
+      // The claim only guards the delivery: once the event is removed, or left for a retry, it goes too.
+      if (claimed) await rm(marker, { force: true }).catch(this.onError)
       this.inFlight.delete(jobId)
     }
   }

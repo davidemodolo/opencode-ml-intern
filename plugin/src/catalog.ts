@@ -4,9 +4,10 @@ import { join } from "node:path"
 interface BackendEntry {
   readonly gpus?: number
   readonly usd_per_hour?: Readonly<Record<string, number>>
+  readonly max_runs?: number
 }
 
-/** GPU counts and hourly prices the MCP server saves in catalog.json each time it lists the hardware. */
+/** GPU counts, hourly prices and runs per job the MCP server saves in catalog.json each time it lists the hardware. */
 export class Catalog {
   constructor(private readonly backends: Readonly<Record<string, BackendEntry>> = {}) {}
 
@@ -21,6 +22,12 @@ export class Catalog {
 
   get localGpus(): number {
     return this.backends.local?.gpus ?? 0
+  }
+
+  /** How many times a job may run on the backend, counting relaunches after a failure. */
+  maxRuns(backend: string): number {
+    const runs = this.backends[backend]?.max_runs
+    return typeof runs === "number" && Number.isInteger(runs) && runs >= 1 ? runs : 1
   }
 
   usdPerHour(backend: string, hardware: string | undefined): number | undefined {

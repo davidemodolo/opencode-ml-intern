@@ -86,7 +86,7 @@ export function gpuHours(records: readonly JobRecord[]): number {
   }, 0)
 }
 
-/** Dollars on paid backends: finished jobs count their cost, active jobs their estimate (price times timeout). */
+/** Dollars on paid backends: finished jobs count their cost, active jobs their estimate (price times timeout times max_runs). */
 export function spentUsd(records: readonly JobRecord[]): number {
   return records.reduce((total, r) => {
     if (isLocal(r)) return total

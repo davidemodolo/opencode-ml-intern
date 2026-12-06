@@ -82,11 +82,12 @@ class JobStore:
         write_atomic(self.events_dir / f"{job.id}.json", json.dumps(event, indent=2))
 
     def write_catalog(self, hardware: list[Hardware]) -> None:
-        """Saves GPU counts and hourly prices per backend for the plugin's budget checks."""
+        """Saves GPU counts, hourly prices and runs per job per backend for the plugin's budget checks."""
         backends = {
             entry.backend: {
                 "gpus": len(entry.gpus),
                 "status": entry.status,
+                "max_runs": entry.max_runs,
                 "usd_per_hour": {offer.hardware: offer.usd_per_hour for offer in entry.offers},
             }
             for entry in hardware

@@ -32,6 +32,16 @@ DEFAULT_RUNNER = "uv run --script"
 logger = logging.getLogger(__name__)
 
 
+async def reconcile_forever(service: ComputeService, interval: float = RECONCILE_SECONDS) -> None:
+    """Reconciles the jobs every interval; an error is logged and the next round runs anyway."""
+    while True:
+        try:
+            await asyncio.to_thread(service.reconcile)
+        except Exception:
+            logger.exception("could not reconcile the jobs")
+        await asyncio.sleep(interval)
+
+
 def _lifespan(service: ComputeService | None):
     @asynccontextmanager
     async def lifespan(_server: MCPServer) -> AsyncIterator[None]:
@@ -45,12 +55,10 @@ def _lifespan(service: ComputeService | None):
             except Exception:
                 logger.warning("could not read the hardware catalog", exc_info=True)
 
-        async def reconcile_forever() -> None:
-            while True:
-                await asyncio.to_thread(service.reconcile)
-                await asyncio.sleep(RECONCILE_SECONDS)
-
-        tasks = [asyncio.create_task(write_catalog()), asyncio.create_task(reconcile_forever())]
+        tasks = [
+            asyncio.create_task(write_catalog()),
+            asyncio.create_task(reconcile_forever(service)),
+        ]
         try:
             yield None
         finally:

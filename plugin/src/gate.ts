@@ -41,10 +41,14 @@ export const limitsFor = (options: GateOptions, catalog: Catalog): Limits => ({
   maxGpuHours: options.maxGpuHours ?? GPU_HOURS_PER_GPU * Math.max(1, catalog.localGpus),
 })
 
-/** Hourly price times timeout for a paid backend, undefined when the catalog has no price for the hardware. */
+/**
+ * Hourly price times timeout times the runs a job may take on a paid backend (a relaunch after a failure
+ * runs with a full timeout), undefined when the catalog has no price for the hardware.
+ */
 export function estimateUsd(request: JobRequest, catalog: Catalog): number | undefined {
   const price = catalog.usdPerHour(request.backend, request.hardware)
-  return price === undefined ? undefined : (price * request.timeoutMinutes) / 60
+  if (price === undefined) return undefined
+  return (price * request.timeoutMinutes * catalog.maxRuns(request.backend)) / 60
 }
 
 export type Decision = { readonly effect: "allow" } | { readonly effect: "ask" | "deny"; readonly reason: string }
@@ -53,7 +57,7 @@ const usd = (value: number) => `$${value.toFixed(2)}`
 
 function budgetCheck(scope: string, spent: number, estimate: number, limit: number, ratio: number, option: string): Decision {
   const after = spent + estimate
-  const summary = `${usd(spent)} of the ${scope} budget of ${usd(limit)} is spent or reserved and this job reserves ${usd(estimate)} (hourly price times timeout)`
+  const summary = `${usd(spent)} of the ${scope} budget of ${usd(limit)} is spent or reserved and this job reserves ${usd(estimate)} (hourly price times timeout times the backend's max_runs)`
   if (after > limit) {
     return { effect: "deny", reason: `Refused: ${summary}. Lower timeout_minutes, pick cheaper hardware or ask the user to raise ${option}.` }
   }
